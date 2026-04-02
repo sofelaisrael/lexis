@@ -1,0 +1,132 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ORG_ADMIN
+  LEGAL_LEAD
+  COLLABORATOR
+}
+
+enum DocumentStatus {
+  DRAFT
+  PENDING_SIGNATURE
+  FINAL
+}
+
+enum RedlineStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model User {
+  id            String      @id @default(uuid())
+  email         String      @unique
+  name          String?
+  passwordHash  String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  memberships   OrgMember[]
+  documents     Document[]  @relation("Owner")
+}
+
+model Organization {
+  id          String      @id @default(uuid())
+  name        String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  members     OrgMember[]
+  documents   Collaborator[]
+}
+
+model OrgMember {
+  id             String       @id @default(uuid())
+  userId         String
+  organizationId String
+  role           Role         @default(COLLABORATOR)
+
+  user           User         @relation(fields: [userId], references: [id])
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([userId, organizationId])
+}
+
+model Document {
+  id             String         @id @default(uuid())
+  title          String
+  status         DocumentStatus @default(DRAFT)
+  ownerId        String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  owner          User           @relation("Owner", fields: [ownerId], references: [id])
+  clauses        Clause[]
+  collaborators  Collaborator[]
+}
+
+model Collaborator {
+  id             String       @id @default(uuid())
+  documentId     String
+  organizationId String
+
+  document       Document     @relation(fields: [documentId], references: [id])
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([documentId, organizationId])
+}
+
+model Clause {
+  id             String        @id @default(uuid())
+  documentId     String
+  title          String
+  content        String        @db.Text
+  order          Int
+  isInternalOnly Boolean       @default(false)
+  isHidden       Boolean       @default(false)
+  yjsState       Bytes?
+
+  document       Document      @relation(fields: [documentId], references: [id])
+  versions       ClauseVersion[]
+  locks          ClauseLock?
+}
+
+model ClauseVersion {
+  id             String        @id @default(uuid())
+  clauseId       String
+  content        String        @db.Text
+  redlineStatus  RedlineStatus @default(PENDING)
+  authorId       String
+  createdAt      DateTime      @default(now())
+
+  clause         Clause        @relation(fields: [clauseId], references: [id])
+}
+
+model ClauseLock {
+  id             String   @id @default(uuid())
+  clauseId       String   @unique
+  userId         String
+  expiresAt      DateTime
+
+  clause         Clause   @relation(fields: [clauseId], references: [id])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  entityId       String
+  entityType     String
+  action         String
+  actorId        String
+  details        Json?
+  createdAt      DateTime @default(now())
+}
